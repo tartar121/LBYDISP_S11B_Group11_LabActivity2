@@ -12,7 +12,9 @@ Each lab activity is organized in its own folder and includes:
 | Lab Activity | Topic | Status |
 |-------------|------|--------|
 | Lab Activity 2 | Introduction to MATLAB Programming | ✅ Completed |
-| Lab Activity 3 | Discrete-Time Signals, Sampling and Quantization | 🔄 In Progress |
+| Lab Activity 3 | Discrete-Time Signals, Sampling and Quantization | ✅ Completed |
+| Lab Activity 4 | Discrete-Time Systems | ✅ Completed |
+| Lab Activity 5 | Convolution | 🔄 In Progress |
 
 ---
 

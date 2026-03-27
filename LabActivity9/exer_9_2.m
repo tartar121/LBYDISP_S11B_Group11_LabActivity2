@@ -1,3 +1,4 @@
+% Script for Exercise 9.2 
 clc;
 clear;
 close all;

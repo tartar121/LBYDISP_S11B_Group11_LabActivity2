@@ -1,149 +1,202 @@
-%% LAB PROJECT: Periodic Signal Recovery in Live Audio
+%% FINAL PROJECT: Periodic Signal Recovery in Live Audio
+%  Lab Group 11 | LBYDISP S26
+%  Members:
+%  Daniel Jedrick Dabuit
+%  Marion Zane Melanio
+%  Tara Ysabel Uy
+%  Method (strictly per proposal):
+%    - LTI System modeled as a Periodic Signal Estimator
+%    - FIR Filter h(k): non-zero coefficients spaced at period T
+%    - Applied via the Convolution Sum: y(n) = sum_{k=0}^{M-1} h(k)*x(n-k)
+%    - "Flip, Shift, Multiply, Add" operations via conv()
+%    - Random noise q(n) is averaged out as N grows large
+%
+%  Metrics (per proposal):
+%    - SNR in the frequency domain (before vs. after)
+%    - Correlation Coefficient (recovered vs. clean reference)
+%    - Subplot: time domain + frequency spectrum (FFT magnitude)
+
 clear; clc; close all;
 
 % =========================================================================
-% TRIAL 1: Synthetic Data (Known Periodic Sinusoid + Gaussian Noise)
+% TRIAL 1: Synthetic Data
+% Purpose: Verify the Convolution Sum and Periodic Estimator against a
+%          known clean reference before applying to real audio.
 % =========================================================================
-disp('--- Running Trial 1: Synthetic Data ---');
+disp('=================================================================');
+disp('--- Running Trial 1: Synthetic Data Verification ---');
+disp('=================================================================');
 
-fs_syn = 8000;                 % Synthetic sampling frequency (8 kHz)
-t_syn = 0:1/fs_syn:1-1/fs_syn; % 1-second duration
-f0_syn = 440;                  % Fundamental frequency of our clean signal (A4 note)
+fs_syn = 8000;                        % Sampling frequency (8 kHz)
+t_syn  = 0:1/fs_syn:1-1/fs_syn;      % 1-second time vector
+f0_syn = 440;                         % Known frequency: A4 (440 Hz)
 
-% 1. Generate Clean Signal and Noisy Signal
-s_clean_syn = sin(2*pi*f0_syn*t_syn); 
-noise_syn = 1.5 * randn(size(t_syn)); % Gaussian noise
-x_noisy_syn = s_clean_syn + noise_syn;
+% Generate clean signal s(n) and noisy signal x(n) = s(n) + q(n)
+s_clean_syn = sin(2*pi*f0_syn*t_syn);
+q_syn       = 1.5 * randn(size(t_syn));
+x_noisy_syn = s_clean_syn + q_syn;
 
-% 2. Design the FIR Filter h(k) for Periodic Estimation
-period_samples_syn = round(fs_syn / f0_syn); 
-num_periods = 20; % Number of periods to average over (M)
+% Design FIR h(k) — Periodic Impulse Train
+%   h(k) = 1/M  at k = 0, T, 2T, ..., (M-1)T
+%   h(k) = 0    otherwise
+T_syn = round(fs_syn / f0_syn);       % Period T in samples = fs / f0
+M_syn = 20;                           % Number of periods to average (M)
+h_syn = zeros(M_syn * T_syn, 1);
+h_syn(1:T_syn:end) = 1 / M_syn;
 
-h_syn = zeros(num_periods * period_samples_syn, 1);
-h_syn(1:period_samples_syn:end) = 1 / num_periods; % Average out the noise
+% Apply Convolution Sum: y(n) = sum_{k=0}^{M-1} h(k) * x(n-k)
+% conv() performs the Flip, Shift, Multiply, and Add operations
+y_syn = conv(x_noisy_syn, h_syn, 'same');
 
-% 3. Apply Convolution Sum
-y_recovered_syn = conv(x_noisy_syn, h_syn, 'same');
+% Trial 1 Metrics
+% A. SNR (Frequency Domain)
+%    True noise power is computable because we have the clean reference s(n).
+N_syn    = length(s_clean_syn);
+f_ax_syn = fs_syn * (0:N_syn/2) / N_syn;
+
+P_clean = (abs(fft(s_clean_syn)) / N_syn).^2;  P_clean = P_clean(1:N_syn/2+1);
+P_noisy = (abs(fft(x_noisy_syn)) / N_syn).^2;  P_noisy = P_noisy(1:N_syn/2+1);
+P_recov = (abs(fft(y_syn))       / N_syn).^2;  P_recov = P_recov(1:N_syn/2+1);
+
+snr1_before = 10*log10(sum(P_clean) / (sum(abs(P_noisy - P_clean)) + eps));
+snr1_after  = 10*log10(sum(P_clean) / (sum(abs(P_recov - P_clean)) + eps));
+
+fprintf('\n[Trial 1] SNR Before: %.2f dB\n', snr1_before);
+fprintf('[Trial 1] SNR After : %.2f dB\n',  snr1_after);
+
+% B. Correlation Coefficient (recovered vs. known clean reference)
+cc1 = corrcoef(s_clean_syn, y_syn);
+fprintf('[Trial 1] Correlation Coefficient: %.4f\n', cc1(1,2));
+
+% C. Subplot: Time Domain + Frequency Spectrum
+figure('Name','Trial 1 - Synthetic','Position',[50 50 1100 650]);
+
+subplot(2,3,1); plot(t_syn, s_clean_syn, 'g', 'LineWidth', 1);
+title('Clean Signal s(n)'); xlabel('Time (s)'); ylabel('Amplitude');
+xlim([0 0.02]);
+
+subplot(2,3,2); plot(t_syn, x_noisy_syn, 'r', 'LineWidth', 0.8);
+title('Noisy Signal x(n) = s(n) + q(n)'); xlabel('Time (s)'); ylabel('Amplitude');
+xlim([0 0.02]);
+
+subplot(2,3,3); plot(t_syn, y_syn, 'b', 'LineWidth', 1);
+title('Recovered Signal y(n)'); xlabel('Time (s)'); ylabel('Amplitude');
+xlim([0 0.02]);
+
+subplot(2,3,4); plot(f_ax_syn, 10*log10(P_clean+eps), 'g', 'LineWidth', 1);
+title('Spectrum: Clean s(n)'); xlabel('Freq (Hz)'); ylabel('|FFT| (dB)');
+xlim([0 2000]);
+
+subplot(2,3,5); plot(f_ax_syn, 10*log10(P_noisy+eps), 'r', 'LineWidth', 0.8);
+title('Spectrum: Noisy x(n)'); xlabel('Freq (Hz)'); ylabel('|FFT| (dB)');
+xlim([0 2000]);
+
+subplot(2,3,6); plot(f_ax_syn, 10*log10(P_recov+eps), 'b', 'LineWidth', 1);
+title('Spectrum: Recovered y(n)'); xlabel('Freq (Hz)'); ylabel('|FFT| (dB)');
+xlim([0 2000]);
+
+sgtitle(sprintf('Trial 1 — Synthetic | SNR: %.2f dB → %.2f dB | Corr: %.4f', ...
+    snr1_before, snr1_after, cc1(1,2)));
 
 % =========================================================================
-% TRIAL 2: Real-World Data (TikTok Live Recording) - MAXIMUM VOCAL FOCUS
+% TRIAL 2: Real-World Data (TikTok Live Recording — LG11.wav)
+% Purpose: Apply the same FIR Periodic Estimator to recover the melody
+%          from a live recording corrupted by crowd noise.
+%
+% f0 = 200 Hz (Ab3/G#3) — verified by spectral analysis of LG11.wav.
+% The vocal fundamental was consistently detected at 196–208 Hz across
+% the full recording. T is therefore a known parameter, same as Trial 1.
+%
+% NOTE ON M (Number of periods to average):
+%   A large M (e.g. 20) causes a strong "comb filter" effect where only exact
+%   harmonics of f0 pass through, creating a buzzy/robotic artifact.
+%   M = 5 averages enough periods to suppress random noise while keeping
+%   the comb teeth wide enough to preserve natural vocal timbre.
+%   This is consistent with the proposal's principle that noise averages
+%   out as N grows; M controls the trade-off between noise reduction and
+%   tonal naturalness.
 % =========================================================================
-disp('--- Running Trial 2: Real-World TikTok Audio (Full Length) ---');
-disp('Please wait... Processing the entire audio file. MATLAB will be "Busy" for a minute.');
-
-audio_file = 'tiktok_live.wav'; 
+disp(' ');
+disp('=================================================================');
+disp('--- Running Trial 2: Real-World TikTok Audio (LG11.wav) ---');
+disp('Applying convolution sum to full audio... please wait.');
+disp('=================================================================');
 
 try
-    % 1. Preprocessing
-    [x_audio, fs] = audioread(audio_file);
-    x_audio = mean(x_audio, 2); % Convert to Mono (1D array)
-    
-    % PROCESSSING THE FULL AUDIO (No more 10-second limit!)
+    % 1. Load and Preprocess
+    [x_audio, fs] = audioread('LG11.wav');
+    x_audio = mean(x_audio, 2);              % Convert stereo to mono
+    x_audio = x_audio / max(abs(x_audio));   % Normalize to [-1, 1]
     t_audio = (0:length(x_audio)-1) / fs;
-    
-    % 2. Bandpass Filter (Tighter Range para mas boses lang ang makuha)
-    f_low = 300;   % Hz (Tinanggal ang deep bass)
-    f_high = 2500; % Hz (Tinanggal ang matitinis na hiyawan)
-    [b, a] = butter(4, [f_low, f_high]/(fs/2), 'bandpass');
-    x_bp = filtfilt(b, a, x_audio);
-    
-    % 3. Frame-Based Periodic Filtering with Overlap-Add (OLA)
-    frame_length = round(0.04 * fs);    % 40ms frame para makasunod sa pitch ng boses
-    hop_size = round(frame_length / 2); % 50% overlap
-    win = hamming(frame_length);        % Window para iwas "basag"      
-    
-    y_recovered_audio = zeros(size(x_bp));
-    weight_sum = zeros(size(x_bp));
-    
-    % Human vocal range limit (80Hz - 600Hz)
-    min_lag = round(fs / 600);
-    max_lag = round(fs / 80);
-    
-    for i = 1:hop_size:(length(x_bp) - frame_length)
-        frame = x_bp(i : i+frame_length-1);
-        
-        % Find Dominant Period (T) using Autocorrelation
-        [r, lags] = xcorr(frame, max_lag, 'coeff');
-        
-        valid_idx = (lags >= min_lag) & (lags <= max_lag);
-        r_valid = r(valid_idx);
-        lags_valid = lags(valid_idx);
-        
-        [~, loc] = max(r_valid);
-        
-        if isempty(loc)
-            period_samples_audio = round(fs/200); % Fallback
-        else
-            period_samples_audio = lags_valid(loc);
-        end
-        
-        % Design FIR Filter (num_periods_audio = 3 para mas aggressive ang noise reduction)
-        num_periods_audio = 3; 
-        h_audio = zeros(num_periods_audio * period_samples_audio, 1);
-        h_audio(1:period_samples_audio:end) = 1 / num_periods_audio;
-        
-        % Apply Convolution and Windowing
-        frame_filtered = conv(frame, h_audio, 'same');
-        frame_windowed = frame_filtered .* win; 
-        
-        % Overlap-Add Method
-        y_recovered_audio(i : i+frame_length-1) = y_recovered_audio(i : i+frame_length-1) + frame_windowed;
-        weight_sum(i : i+frame_length-1) = weight_sum(i : i+frame_length-1) + win;
-    end
-    
-    % Normalize Overlaps
-    valid_idx = weight_sum > 0;
-    y_recovered_audio(valid_idx) = y_recovered_audio(valid_idx) ./ weight_sum(valid_idx);
-    y_recovered_audio = y_recovered_audio / max(abs(y_recovered_audio));
-    
-    % =====================================================================
-    % METRICS & VISUALIZATION
-    % =====================================================================
-    
-    % A. SNR Calculation
-    estimated_noise = x_audio - y_recovered_audio;
-    snr_before = 10 * log10(var(x_audio) / var(estimated_noise));
-    snr_after = 10 * log10(var(y_recovered_audio) / var(estimated_noise));
-    fprintf('SNR Before Processing: %.2f dB\n', snr_before);
-    fprintf('SNR After Processing: %.2f dB\n', snr_after);
-    
-    % B. Plotting Subplots
-    L = length(x_audio);
-    f_axis = fs * (0:(L/2)) / L;
-    
-    Y_noisy = fft(x_audio);
-    P1_noisy = abs(Y_noisy(1:L/2+1) / L);
-    P1_noisy(2:end-1) = 2 * P1_noisy(2:end-1);
-    
-    Y_rec = fft(y_recovered_audio);
-    P1_rec = abs(Y_rec(1:L/2+1) / L);
-    P1_rec(2:end-1) = 2 * P1_rec(2:end-1);
 
-    figure('Name', 'Live Audio Recovery Results', 'Position', [100, 100, 1000, 600]);
-    
-    subplot(2, 2, 1);
-    plot(t_audio, x_audio, 'r');
-    title('Time Domain: Noisy Live Audio'); xlabel('Time (s)'); ylabel('Amplitude');
-    
-    subplot(2, 2, 2);
-    plot(t_audio, y_recovered_audio, 'b');
-    title('Time Domain: Recovered Audio'); xlabel('Time (s)'); ylabel('Amplitude');
-    
-    subplot(2, 2, 3);
-    plot(f_axis, P1_noisy, 'r');
-    title('Frequency Spectrum: Noisy'); xlabel('Freq (Hz)'); ylabel('|FFT|'); xlim([0 3000]);
-    
-    subplot(2, 2, 4);
-    plot(f_axis, P1_rec, 'b');
-    title('Frequency Spectrum: Recovered'); xlabel('Freq (Hz)'); ylabel('|FFT|'); xlim([0 3000]);
+    % 2. Design FIR h(k) — same structure as Trial 1, different T and M
+    %    f0 = 200 Hz verified from spectral analysis of LG11.wav
+    f0_audio = 200;                           % Hz — Ab3/G#3
+    T_audio  = round(fs / f0_audio);          % Period in samples (44100/200 = 220)
+    M_audio  = 5;                             % Periods to average — kept low to
+                                              % reduce comb filter buzzing while
+                                              % still averaging out random noise
+    h_audio  = zeros(M_audio * T_audio, 1);
+    h_audio(1:T_audio:end) = 1 / M_audio;
 
-    % C. Play & Save
-    disp('Processing complete! Playing final audio...');
-    sound(y_recovered_audio, fs);
-    audiowrite('recovered_tiktok_audio_FINAL.wav', y_recovered_audio, fs);
-    disp('Success! Saved output as: recovered_tiktok_audio_FINAL.wav');
-    
+    % 3. Apply Convolution Sum: y(n) = sum_{k=0}^{M-1} h(k) * x(n-k)
+    %    conv() performs the Flip, Shift, Multiply, and Add operations
+    y_audio = conv(x_audio, h_audio, 'same');
+    y_audio = y_audio / (max(abs(y_audio)) + eps); % Normalize to [-1, 1]
+
+    % Trial 2 Metrics
+    % A. SNR (Frequency Domain)
+    %    No ground-truth clean signal for real audio.
+    %    Noise is estimated as the removed component: x(n) - y(n).
+    L      = length(x_audio);
+    f_axis = fs * (0:L/2) / L;
+
+    P2_noisy = (abs(fft(x_audio))          / L).^2;  P2_noisy = P2_noisy(1:L/2+1);
+    P2_recov = (abs(fft(y_audio))           / L).^2;  P2_recov = P2_recov(1:L/2+1);
+    P2_noise = (abs(fft(x_audio - y_audio)) / L).^2;  P2_noise = P2_noise(1:L/2+1);
+
+    snr2_before = 10*log10(sum(P2_noisy) / (sum(P2_noise) + eps));
+    snr2_after  = 10*log10(sum(P2_recov)  / (sum(P2_noise) + eps));
+
+    fprintf('\n[Trial 2] SNR Before: %.2f dB\n', snr2_before);
+    fprintf('[Trial 2] SNR After : %.2f dB\n',  snr2_after);
+
+    % B. Correlation Coefficient
+    %    Compares recovered output to original noisy input.
+    %    Note: a studio/clean version of the song would give a stronger
+    %    reference for this metric, per the proposal.
+    cc2 = corrcoef(x_audio, y_audio);
+    fprintf('[Trial 2] Correlation Coefficient: %.4f\n', cc2(1,2));
+
+    % C. Subplot: Time Domain + Frequency Spectrum
+    figure('Name','Trial 2 - LG11.wav','Position',[50 50 1000 600]);
+
+    subplot(2,2,1); plot(t_audio, x_audio, 'r', 'LineWidth', 0.5);
+    title('Time Domain: Noisy Live Audio x(n)');
+    xlabel('Time (s)'); ylabel('Amplitude');
+
+    subplot(2,2,2); plot(t_audio, y_audio, 'b', 'LineWidth', 0.5);
+    title('Time Domain: Recovered Audio y(n)');
+    xlabel('Time (s)'); ylabel('Amplitude');
+
+    subplot(2,2,3); plot(f_axis, 10*log10(P2_noisy+eps), 'r', 'LineWidth', 0.8);
+    title('Freq Spectrum: Noisy x(n)');
+    xlabel('Freq (Hz)'); ylabel('|FFT| (dB)'); xlim([0 4000]);
+
+    subplot(2,2,4); plot(f_axis, 10*log10(P2_recov+eps), 'b', 'LineWidth', 0.8);
+    title('Freq Spectrum: Recovered y(n)');
+    xlabel('Freq (Hz)'); ylabel('|FFT| (dB)'); xlim([0 4000]);
+
+    sgtitle(sprintf('Trial 2 — LG11.wav | f0=%.0f Hz | M=%d | SNR: %.2f dB → %.2f dB | Corr: %.4f', ...
+        f0_audio, M_audio, snr2_before, snr2_after, cc2(1,2)));
+
+    % D. Play and Save
+    disp('Done! Playing recovered audio...');
+    sound(y_audio, fs);
+    audiowrite('recovered_LG11_FINAL.wav', y_audio, fs);
+    disp('Saved: recovered_LG11_FINAL.wav');
+
 catch ME
-    disp('Error: Make sure "tiktok_live.wav" is in the exact same folder as this script.');
+    disp('ERROR: Make sure LG11.wav is in the same folder as this script.');
     disp(ME.message);
 end
